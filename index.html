@@ -1,0 +1,176 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tic-Tac-Toe</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    .cell {
+      width: 100px;
+      height: 100px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.5rem;
+      cursor: pointer;
+      border: 2px solid #4b5563;
+    }
+    .cell:hover {
+      background-color: #f3f4f6;
+    }
+    .disabled-cell {
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center justify-center h-screen">
+  <h1 class="text-4xl font-bold mb-4">Tic-Tac-Toe (Online)</h1>
+  <div id="lobby" class="mb-4">
+    <input id="gameId" type="text" placeholder="Enter Game ID" class="border p-2 rounded mr-2">
+    <button id="createGame" class="px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600">Create Game</button>
+    <button id="joinGame" class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600">Join Game</button>
+    <div id="connectionStatus" class="text-sm mt-2"></div>
+  </div>
+  <div id="status" class="text-xl mb-4 hidden">Waiting for game to start...</div>
+  <div id="gameBoard" class="grid grid-cols-3 gap-2 hidden">
+    <div class="cell" data-index="0"></div>
+    <div class="cell" data-index="1"></div>
+    <div class="cell" data-index="2"></div>
+    <div class="cell" data-index="3"></div>
+    <div class="cell" data-index="4"></div>
+    <div class="cell" data-index="5"></div>
+    <div class="cell" data-index="6"></div>
+    <div class="cell" data-index="7"></div>
+    <div class="cell" data-index="8"></div>
+  </div>
+  <button id="reset" class="mt-6 px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 hidden">Reset Game</button>
+
+  <script>
+    const socket = io('http://localhost:3000');
+    const cells = document.querySelectorAll('.cell');
+    const status = document.getElementById('status');
+    const resetButton = document.getElementById('reset');
+    const gameIdInput = document.getElementById('gameId');
+    const createGameButton = document.getElementById('createGame');
+    const joinGameButton = document.getElementById('joinGame');
+    const connectionStatus = document.getElementById('connectionStatus');
+    const gameBoard = document.getElementById('gameBoard');
+    const lobby = document.getElementById('lobby');
+
+    let board = ['', '', '', '', '', '', '', '', ''];
+    let currentPlayer = 'X';
+    let gameActive = false;
+    let playerSymbol = null;
+    let gameId = null;
+
+    const winningCombinations = [
+      [0, 1, 2], [3, 4, 5], [6, 7, 8], // Rows
+      [0, 3, 6], [1, 4, 7], [2, 5, 8], // Columns
+      [0, 4, 8], [2, 4, 6] // Diagonals
+    ];
+
+    function createGame() {
+      socket.emit('createGame', (response) => {
+        if (response.error) {
+          connectionStatus.textContent = response.error;
+          return;
+        }
+        gameId = response.gameId;
+        gameIdInput.value = gameId;
+        playerSymbol = response.playerSymbol;
+        lobby.classList.add('hidden');
+        status.classList.remove('hidden');
+        gameBoard.classList.remove('hidden');
+        resetButton.classList.remove('hidden');
+      });
+    }
+
+    function joinGame() {
+      const id = gameIdInput.value.trim();
+      if (!id) {
+        connectionStatus.textContent = 'Please enter a Game ID';
+        return;
+      }
+      socket.emit('joinGame', id, (response) => {
+        if (response.error) {
+          connectionStatus.textContent = response.error;
+          return;
+        }
+        gameId = response.gameId;
+        playerSymbol = response.playerSymbol;
+        lobby.classList.add('hidden');
+        status.classList.remove('hidden');
+        gameBoard.classList.remove('hidden');
+        resetButton.classList.remove('hidden');
+      });
+    }
+
+    function handleCellClick(event) {
+      const index = event.target.dataset.index;
+      if (board[index] !== '' || !gameActive || playerSymbol !== currentPlayer) return;
+      socket.emit('makeMove', { index });
+    }
+
+    function updateBoardUI() {
+      cells.forEach((cell, index) => {
+        cell.textContent = board[index];
+      });
+    }
+
+    function updateStatus() {
+      if (!gameActive) {
+        if (checkWin()) {
+          status.textContent = `Player ${currentPlayer} wins!`;
+        } else if (board.every(cell => cell !== '')) {
+          status.textContent = "It's a draw!";
+        }
+      } else {
+        status.textContent = playerSymbol === currentPlayer
+          ? `Your turn (${playerSymbol})`
+          : `Waiting for opponent (${currentPlayer})`;
+      }
+    }
+
+    function toggleCellInteractivity() {
+      cells.forEach(cell => {
+        if (playerSymbol === currentPlayer && gameActive) {
+          cell.classList.remove('disabled-cell');
+        } else {
+          cell.classList.add('disabled-cell');
+        }
+      });
+    }
+
+    function checkWin() {
+      return winningCombinations.some(combination => {
+        return combination.every(index => board[index] === currentPlayer);
+      });
+    }
+
+    function resetGame() {
+      socket.emit('resetGame');
+    }
+
+    socket.on('connectionStatus', (message) => {
+      connectionStatus.textContent = message;
+    });
+
+    socket.on('gameUpdate', (data) => {
+      board = data.board;
+      currentPlayer = data.currentPlayer;
+      gameActive = data.gameActive;
+      updateBoardUI();
+      updateStatus();
+      toggleCellInteractivity();
+    });
+
+    createGameButton.addEventListener('click', createGame);
+    joinGameButton.addEventListener('click', joinGame);
+    cells.forEach(cell => cell.addEventListener('click', handleCellClick));
+    resetButton.addEventListener('click', resetGame);
+  </script>
+</body>
+</html>
